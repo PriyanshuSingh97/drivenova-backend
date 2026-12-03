@@ -8,7 +8,7 @@ const { sendContactEmail } = require('../services/emailService');
 
 const router = express.Router();
 const contactRateLimit = rateLimiter({ windowMs: 15 * 60 * 1000, max: 6, message: 'Too many messages from this connection. Please try again later.' });
-
+ 
 router.post('/', contactRateLimit, async (req, res) => {
   try {
     const name = String(req.body.name || '').trim();

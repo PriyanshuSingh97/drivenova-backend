@@ -23,3 +23,4 @@ test('escapes user search input before using it as a regular expression', () => 
   assert.equal(escapeRegex('BMW (M3)+'), 'BMW \\(M3\\)\\+');
   assert.equal(new RegExp(escapeRegex('BMW (M3)+'), 'i').test('BMW M3'), false);
 });
+ 

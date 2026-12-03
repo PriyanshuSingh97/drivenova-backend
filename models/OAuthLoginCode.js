@@ -7,5 +7,4 @@ const oauthLoginCodeSchema = new mongoose.Schema({
   expiresAt: { type: Date, required: true, index: { expires: 0 } },
 }, { timestamps: true });
 
-
 module.exports = mongoose.models.OAuthLoginCode || mongoose.model('OAuthLoginCode', oauthLoginCodeSchema);

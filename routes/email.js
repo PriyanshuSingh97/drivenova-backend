@@ -11,6 +11,6 @@ router.post('/test', authMiddleware, adminMiddleware, async (req, res) => {
     res.json({ message: 'Test email sent. Check your inbox and spam folder.', messageId: result.messageId });
   } catch (error) {
     res.status(400).json({ error: error.message || 'Test email could not be sent.' });
-  }
+  } 
 });
 module.exports = router;

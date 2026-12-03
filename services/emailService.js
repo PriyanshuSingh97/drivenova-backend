@@ -278,5 +278,5 @@ async function sendTestEmail(to) {
     text: 'DriveNova email is working. This is a test message from your DriveNova backend.',
   });
 }
-
+ 
 module.exports = { escapeHtml, sendEmail, sendBookingEmails, sendBookingStatusEmail, updateBookingStatusEmail, sendContactEmail, sendVerificationEmail, sendPasswordResetEmail, sendTestEmail };

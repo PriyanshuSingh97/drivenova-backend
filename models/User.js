@@ -44,7 +44,7 @@ const userSchema = new mongoose.Schema(
         },
         message: 'Profile image must be a valid URL',
       },
-    },
+    }, 
     role: {
       type: String,
       enum: ['user', 'admin'],

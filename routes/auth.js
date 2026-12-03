@@ -8,7 +8,7 @@ const OAuthLoginCode = require('../models/OAuthLoginCode');
 const authMiddleware = require('../middleware/authMiddleware');
 const rateLimiter = require('../middleware/rateLimiter');
 const { sendVerificationEmail, sendPasswordResetEmail } = require('../services/emailService');
-
+ 
 const router = express.Router();
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5500';
 const authRateLimit = rateLimiter({ windowMs: 15 * 60 * 1000, max: 12, message: 'Too many sign-in attempts. Please try again in 15 minutes.' });

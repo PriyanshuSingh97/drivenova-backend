@@ -10,7 +10,7 @@ const { sendBookingEmails, updateBookingStatusEmail } = require('../services/ema
 const router = express.Router();
 const EMAIL_FIELDS = ['owner', 'customer'];
 const carBookingQueues = new Map();
-
+ 
 async function withCarLock(carId, task) {
   const key = String(carId);
   const previous = carBookingQueues.get(key) || Promise.resolve();

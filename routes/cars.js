@@ -9,7 +9,7 @@ const cloudinary = require('../config/cloudinary');
 const { escapeRegex } = require('../utils/bookingRules');
 
 const editableFields = ['name', 'brand', 'plate', 'pricePerDay', 'features', 'category', 'imageUrl', 'imagePublicId', 'specs'];
-
+ 
 function cleanCarData(body, { partial = false } = {}) {
   const data = {};
   for (const field of editableFields) {

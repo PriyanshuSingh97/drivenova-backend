@@ -210,3 +210,4 @@ test('keeps a saved booking confirmed when email delivery reports failure', asyn
   assert.equal(body.booking.status, 'confirmed');
   assert.equal(body.emails.owner.status, 'failed');
 });
+ 

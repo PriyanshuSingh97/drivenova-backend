@@ -11,7 +11,7 @@ const contactSchema = new mongoose.Schema({
     messageId: { type: String, default: '' },
     lastError: { type: String, default: '' },
     attempts: { type: Number, default: 0 },
-  },
+  }, 
 }, { timestamps: true });
 
 contactSchema.index({ createdAt: -1 });

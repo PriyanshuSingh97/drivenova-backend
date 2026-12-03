@@ -43,3 +43,4 @@ function escapeRegex(value) {
 }
 
 module.exports = { SERVICE_PRICES, SERVICE_NAMES, parseDateOnly, getRentalDays, calculateBookingTotal, escapeRegex };
+ 

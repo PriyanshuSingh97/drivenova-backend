@@ -7,7 +7,7 @@ const emailAttemptSchema = new mongoose.Schema({
   lastError: { type: String, default: '' },
   attempts: { type: Number, default: 0 },
 }, { _id: false });
-
+ 
 const bookingSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   car: { type: mongoose.Schema.Types.ObjectId, ref: 'Car', default: null, index: true },
