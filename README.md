@@ -167,4 +167,3 @@ The backend checks for overlapping bookings for the same car and dates. It also 
 - GitHub sign-in looks up a verified email through GitHub's email API, including private email addresses.
 - The admin panel now uses signed Cloudinary uploads. Remove or disable the old unsigned `ml_default` upload preset in Cloudinary after the new version is deployed.
 - Customer email verification and password reset are included. Verification is optional for booking; reset links are one-time and expire after 30 minutes.
- 

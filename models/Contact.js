@@ -15,4 +15,4 @@ const contactSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 contactSchema.index({ createdAt: -1 });
-module.exports = mongoose.models.Contact || mongoose.model('Contact', contactSchema);
+module.exports = mongoose.models.Contact || mongoose.model('Contact', contactSchema); 

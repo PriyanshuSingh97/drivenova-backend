@@ -17,7 +17,7 @@
     "google-oauth",
     "github-oauth",
     "backend"
-  ], 
+  ],
   "author": "Priyanshu Singh",
   "license": "UNLICENSED",
   "dependencies": {

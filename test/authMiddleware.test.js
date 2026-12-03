@@ -54,6 +54,6 @@ test('allows a new token after the password change', async () => {
   assert.equal(nextCalled, true);
   assert.equal(req.user.role, 'admin');
 });
- 
+
 require.cache[resolved] = original || undefined;
 delete require.cache[require.resolve('../middleware/authMiddleware')];

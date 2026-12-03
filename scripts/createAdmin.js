@@ -46,4 +46,3 @@ createAdmin()
     const mongoose = require('mongoose');
     await mongoose.disconnect().catch(() => {});
   });
- 

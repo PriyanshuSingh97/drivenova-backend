@@ -7,7 +7,7 @@ const carSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Car name is required'],
       trim: true,
-    }, 
+    },
     brand: {
       type: String,
       required: [true, 'Brand is required'],

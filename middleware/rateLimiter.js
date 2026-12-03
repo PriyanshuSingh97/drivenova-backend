@@ -32,4 +32,3 @@ function rateLimiter({ windowMs = 15 * 60 * 1000, max = 100, message = 'Too many
 }
 
 module.exports = rateLimiter;
- 

@@ -40,4 +40,3 @@ function adminMiddleware(req, res, next) {
 
 module.exports = authMiddleware;
 module.exports.adminMiddleware = adminMiddleware;
- 

@@ -42,4 +42,3 @@ const sendNotificationEmail = async (subject, htmlContent) => {
 };
 
 module.exports = { sendNotificationEmail };
- 
