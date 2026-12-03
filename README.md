@@ -17,7 +17,7 @@ This is the API used by my public website and admin panel. It is built with Node
 Use Node.js 18 or newer. In this folder, make a private `.env` file from the example:
 
 ```powershell
-Copy-Item .env.example .env
+Copy-Item .env
 ```
 
 Fill in the values before starting the server. At a minimum, the backend needs MongoDB, Cloudinary, a JWT secret and a session secret. Email keys are needed for the confirmation emails.

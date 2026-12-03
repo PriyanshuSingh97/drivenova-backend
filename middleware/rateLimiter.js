@@ -1,4 +1,3 @@
-// A small in-memory rate limiter is enough for the single-instance hobby setup.
 // If DriveNova moves to multiple backend instances, use a shared store such as Redis.
 function rateLimiter({ windowMs = 15 * 60 * 1000, max = 100, message = 'Too many requests. Please try again later.' } = {}) {
   const clients = new Map();
