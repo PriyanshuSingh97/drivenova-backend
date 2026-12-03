@@ -61,11 +61,17 @@ const userSchema = new mongoose.Schema(
       type: String,
       sparse: true,
     },
+    emailVerificationExpires: {
+      type: Date,
+    },
     passwordResetToken: {
       type: String,
       sparse: true,
     },
     passwordResetExpires: {
+      type: Date,
+    },
+    passwordChangedAt: {
       type: Date,
     },
   },

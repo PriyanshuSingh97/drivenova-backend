@@ -1,14 +1,12 @@
-// db.js
 const mongoose = require('mongoose');
 
-const connectDB = async () => {
-  try {
-    const conn = await mongoose.connect(process.env.MONGODB_URI);
-    console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
-  } catch (err) {
-    console.error(`❌ Error connecting to MongoDB: ${err.message}`);
-    process.exit(1);
-  }
-};
+async function connectDB() {
+  if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI is missing from the backend environment.');
+  const connection = await mongoose.connect(process.env.MONGODB_URI, {
+    serverSelectionTimeoutMS: 15000,
+  });
+  console.log(`MongoDB connected: ${connection.connection.host}`);
+  return connection;
+}
 
 module.exports = connectDB;

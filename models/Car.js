@@ -76,7 +76,8 @@ const carSchema = new mongoose.Schema(
   }
 );
 
-// Enable full-text search on name and improve category filtering performance
+// These indexes help the public fleet filters stay quick as the car list grows.
 carSchema.index({ name: 'text', category: 1 });
+carSchema.index({ category: 1, pricePerDay: 1 });
 
 module.exports = mongoose.model('Car', carSchema);

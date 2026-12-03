@@ -1,249 +1,259 @@
-// routes/auth.js
 const express = require('express');
 const passport = require('passport');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const User = require('../models/User');
+const OAuthLoginCode = require('../models/OAuthLoginCode');
 const authMiddleware = require('../middleware/authMiddleware');
-const { sendNotificationEmail } = require('../utils/email');
+const rateLimiter = require('../middleware/rateLimiter');
+const { sendVerificationEmail, sendPasswordResetEmail } = require('../services/emailService');
 
 const router = express.Router();
-
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5500';
+const authRateLimit = rateLimiter({ windowMs: 15 * 60 * 1000, max: 12, message: 'Too many sign-in attempts. Please try again in 15 minutes.' });
+const recoveryRateLimit = rateLimiter({ windowMs: 60 * 60 * 1000, max: 5, message: 'Too many requests. Please try again later.' });
 
-// Function to send a "new user" email notification
-const notifyNewUser = (user, method) => {
-    const emailHtml = `
-        <h2>🎉 New User Registration on DriveNova</h2>
-        <p>A new user has just signed up for the platform.</p>
-        <ul>
-            <li><strong>Username:</strong> ${user.username}</li>
-            <li><strong>Email:</strong> ${user.email}</li>
-            <li><strong>Registration Method:</strong> ${method}</li>
-            <li><strong>Registration Date:</strong> ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</li>
-        </ul>
-    `;
-    sendNotificationEmail(`New User Joined via ${method}: ${user.username}`, emailHtml);
-};
+function createToken(user) {
+  if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is not configured.');
+  return jwt.sign({ id: user._id, username: user.username, email: user.email }, process.env.JWT_SECRET, { expiresIn: '7d' });
+}
 
-// Email/Password Registration
-router.post('/register', async (req, res) => {
+function authResponse(user, token) {
+  return {
+    message: 'Login successful.',
+    token,
+    user: { id: user._id, username: user.username, email: user.email, role: user.role, isEmailVerified: user.isEmailVerified },
+  };
+}
+
+function hashToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function createRawToken() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+router.post('/register', authRateLimit, async (req, res) => {
+  try {
+    const username = String(req.body.username || '').trim();
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const password = String(req.body.password || '');
+    if (!username || !email || !password) return res.status(400).json({ error: 'Name, email and password are required.' });
+    if (username.length > 60 || !/^\S+@\S+\.\S+$/.test(email)) return res.status(400).json({ error: 'Enter a valid name and email address.' });
+    if (password.length < 8 || password.length > 128) return res.status(400).json({ error: 'Password must be between 8 and 128 characters.' });
+    if (await User.findOne({ email })) return res.status(409).json({ error: 'An account with this email already exists.' });
+
+    const rawToken = createRawToken();
+    const user = await User.create({
+      username,
+      email,
+      password: await bcrypt.hash(password, 12),
+      role: 'user',
+      isEmailVerified: false,
+      emailVerificationToken: hashToken(rawToken),
+      emailVerificationExpires: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    });
+
+    let verificationEmailSent = false;
     try {
-        const { username, email, password } = req.body;
-
-        // Validation
-        if (!username || !email || !password) {
-            return res.status(400).json({ error: 'All fields are required.' });
-        }
-        if (password.length < 6) {
-            return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
-        }
-
-        // Check if user already exists
-        const existingUser = await User.findOne({ email: email.toLowerCase() });
-        if (existingUser) {
-            return res.status(400).json({ error: 'User with this email already exists.' });
-        }
-
-        // Hash password
-        const hashedPassword = await bcrypt.hash(password, 12);
-
-        // Create new user
-        const newUser = await User.create({
-            username: username.trim(),
-            email: email.toLowerCase().trim(),
-            password: hashedPassword,
-            role: 'user',
-            isEmailVerified: false
-        });
-
-        // Send Notification Email
-        notifyNewUser(newUser, 'Email/Password');
-
-        // Generate JWT token
-        const payload = {
-            id: newUser._id,
-            username: newUser.username,
-            email: newUser.email,
-            role: newUser.role,
-        };
-        const token = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '7d' });
-
-        res.status(201).json({
-            message: 'User registered successfully!',
-            token,
-            user: {
-                id: newUser._id,
-                username: newUser.username,
-                email: newUser.email,
-                role: newUser.role
-            }
-        });
-    } catch (error) {
-        console.error('Registration error:', error);
-        res.status(500).json({ error: 'Registration failed. Please try again.' });
+      await sendVerificationEmail(user, rawToken);
+      verificationEmailSent = true;
+    } catch (emailError) {
+      console.error('Account verification email could not be sent:', emailError.message);
     }
+
+    return res.status(201).json({
+      message: verificationEmailSent
+        ? 'Account created. A verification link has been sent to your email. You can use your account while you verify it.'
+        : 'Account created. Email verification could not be sent right now, but you can still use your account.',
+      token: createToken(user),
+      user: { id: user._id, username: user.username, email: user.email, role: user.role, isEmailVerified: false },
+      verificationEmailSent,
+    });
+  } catch (error) {
+    console.error('Registration failed:', error.message);
+    if (error.code === 11000) return res.status(409).json({ error: 'An account with this email already exists.' });
+    return res.status(500).json({ error: 'Could not create your account. Please try again.' });
+  }
 });
 
-// Email/Password Login
-router.post('/login', async (req, res) => {
+async function checkPasswordLogin(req, res, adminOnly) {
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const password = String(req.body.password || '');
+    if (!email || !password) return res.status(400).json({ error: 'Email and password are required.' });
+    const user = await User.findOne({ email });
+    if (!user || !user.password || !(await bcrypt.compare(password, user.password))) {
+      return res.status(401).json({ error: 'The email or password is incorrect.' });
+    }
+    if (adminOnly && user.role !== 'admin') {
+      return res.status(403).json({ error: 'This account does not have administrator access.' });
+    }
+    return res.status(200).json(authResponse(user, createToken(user)));
+  } catch (error) {
+    console.error('Login failed:', error.message);
+    return res.status(500).json({ error: 'Could not sign in. Please try again.' });
+  }
+}
+
+router.post('/login', authRateLimit, (req, res) => checkPasswordLogin(req, res, false));
+router.post('/admin/login', authRateLimit, (req, res) => checkPasswordLogin(req, res, true));
+
+router.post('/verify-email', recoveryRateLimit, async (req, res) => {
+  try {
+    const token = String(req.body.token || '');
+    if (!/^[a-f0-9]{64}$/i.test(token)) return res.status(400).json({ error: 'This verification link is not valid.' });
+    const user = await User.findOne({ emailVerificationToken: hashToken(token), emailVerificationExpires: { $gt: new Date() } });
+    if (!user) return res.status(400).json({ error: 'This verification link has expired or has already been used.' });
+    user.isEmailVerified = true;
+    user.emailVerificationToken = undefined;
+    user.emailVerificationExpires = undefined;
+    await user.save();
+    return res.json({ message: 'Your email address has been verified.' });
+  } catch (error) {
+    console.error('Email verification failed:', error.message);
+    return res.status(500).json({ error: 'Could not verify your email. Please try again.' });
+  }
+});
+
+router.post('/resend-verification', authMiddleware, recoveryRateLimit, async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id);
+    if (!user) return res.status(404).json({ error: 'Account not found.' });
+    if (user.isEmailVerified) return res.json({ message: 'Your email is already verified.' });
+    const token = createRawToken();
+    user.emailVerificationToken = hashToken(token);
+    user.emailVerificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await user.save();
+    await sendVerificationEmail(user, token);
+    return res.json({ message: 'A new verification link has been sent.' });
+  } catch (error) {
+    console.error('Could not resend verification email:', error.message);
+    return res.status(502).json({ error: 'Could not send the verification email. Please try again later.' });
+  }
+});
+
+router.post('/forgot-password', recoveryRateLimit, async (req, res) => {
+  const genericMessage = 'If an account matches that email, a password reset link will be sent.';
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(email)) return res.json({ message: genericMessage });
+    const user = await User.findOne({ email });
+    if (!user || !user.password) return res.json({ message: genericMessage });
+
+    const token = createRawToken();
+    user.passwordResetToken = hashToken(token);
+    user.passwordResetExpires = new Date(Date.now() + 30 * 60 * 1000);
+    await user.save();
     try {
-        const { email, password } = req.body;
-
-        // Validation
-        if (!email || !password) {
-            return res.status(400).json({ error: 'Email and password are required.' });
-        }
-
-        // Find user by email
-        const user = await User.findOne({ email: email.toLowerCase() });
-        if (!user) {
-            return res.status(401).json({ error: 'Invalid email or password.' });
-        }
-
-        // Check if user has a password (not OAuth-only user)
-        if (!user.password) {
-            return res.status(401).json({ error: 'Please login using Google or GitHub.' });
-        }
-
-        // Verify password
-        const isPasswordValid = await bcrypt.compare(password, user.password);
-        if (!isPasswordValid) {
-            return res.status(401).json({ error: 'Invalid email or password.' });
-        }
-
-        // Generate JWT token
-        const payload = {
-            id: user._id,
-            username: user.username,
-            email: user.email,
-            role: user.role,
-        };
-        const token = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '7d' });
-
-        res.status(200).json({
-            message: 'Login successful!',
-            token,
-            user: {
-                id: user._id,
-                username: user.username,
-                email: user.email,
-                role: user.role
-            }
-        });
-    } catch (error) {
-        console.error('Login error:', error);
-        res.status(500).json({ error: 'Login failed. Please try again.' });
+      await sendPasswordResetEmail(user, token);
+    } catch (emailError) {
+      user.passwordResetToken = undefined;
+      user.passwordResetExpires = undefined;
+      await user.save().catch(() => {});
+      console.error('Password reset email could not be sent:', emailError.message);
     }
+    return res.json({ message: genericMessage });
+  } catch (error) {
+    console.error('Password reset request failed:', error.message);
+    return res.json({ message: genericMessage });
+  }
 });
 
-// Google OAuth Routes
-router.get(
-    '/google',
-    passport.authenticate('google', { scope: ['profile', 'email'] })
-);
+router.post('/reset-password', recoveryRateLimit, async (req, res) => {
+  try {
+    const token = String(req.body.token || '');
+    const password = String(req.body.password || '');
+    if (!/^[a-f0-9]{64}$/i.test(token)) return res.status(400).json({ error: 'This password reset link is not valid.' });
+    if (password.length < 8 || password.length > 128) return res.status(400).json({ error: 'Password must be between 8 and 128 characters.' });
+    const user = await User.findOne({ passwordResetToken: hashToken(token), passwordResetExpires: { $gt: new Date() } });
+    if (!user) return res.status(400).json({ error: 'This password reset link has expired or has already been used.' });
 
-// Callback after Google authentication
-router.get(
-    '/google/callback',
-    passport.authenticate('google', {
-        failureRedirect: `${FRONTEND_URL}?error=auth_failed`,
-        session: false, // Using JWT, so no session is needed
-    }),
-    (req, res) => {
-        try {
-            const user = req.user;
-            const JWT_SECRET = process.env.JWT_SECRET;
-
-            if (!user) {
-                console.error('Authentication succeeded but req.user is missing.');
-                return res.redirect(`${FRONTEND_URL}?error=user_not_found`);
-            }
-            if (!JWT_SECRET) {
-                console.error('JWT_SECRET not set in environment variables.');
-                return res.redirect(`${FRONTEND_URL}?error=server_config_issue`);
-            }
-
-            // Send Notification for New OAuth User
-            // Check if the user was just created by comparing timestamps.
-            // If createdAt and updatedAt are very close, it's a new user.
-            const isNewUser = (user.updatedAt.getTime() - user.createdAt.getTime()) < 2000;
-            if (isNewUser) {
-                notifyNewUser(user, 'Google OAuth');
-            }
-
-            const payload = {
-                id: user._id,
-                username: user.username,
-                email: user.email,
-                role: user.role,
-            };
-            const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
-
-            const redirectUrl = new URL(FRONTEND_URL);
-            redirectUrl.searchParams.set('token', token);
-            res.redirect(redirectUrl.toString());
-        } catch (error) {
-            console.error('Error during Google JWT generation or redirect:', error);
-            res.redirect(`${FRONTEND_URL}?error=token_signing_failed`);
-        }
-    }
-);
-
-// GitHub OAuth Routes
-router.get(
-    '/github',
-    passport.authenticate('github', { scope: ['user:email'] })
-);
-
-// GitHub OAuth callback
-router.get(
-    '/github/callback',
-    passport.authenticate('github', {
-        failureRedirect: `${FRONTEND_URL}?error=auth_failed`,
-        session: false,
-    }),
-    (req, res) => {
-        try {
-            const user = req.user;
-            const JWT_SECRET = process.env.JWT_SECRET;
-
-            if (!user) {
-                console.error('GitHub authentication succeeded but req.user is missing.');
-                return res.redirect(`${FRONTEND_URL}?error=user_not_found`);
-            }
-            if (!JWT_SECRET) {
-                console.error('JWT_SECRET not set in environment variables.');
-                return res.redirect(`${FRONTEND_URL}?error=server_config_issue`);
-            }
-            
-            // Send Notification for New OAuth User
-            const isNewUser = (user.updatedAt.getTime() - user.createdAt.getTime()) < 2000;
-            if (isNewUser) {
-                notifyNewUser(user, 'GitHub OAuth');
-            }
-
-            const payload = {
-                id: user._id,
-                username: user.username,
-                email: user.email,
-                role: user.role,
-            };
-            const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
-
-            const redirectUrl = new URL(FRONTEND_URL);
-            redirectUrl.searchParams.set('token', token);
-            res.redirect(redirectUrl.toString());
-        } catch (error) {
-            console.error('Error during GitHub JWT generation or redirect:', error);
-            res.redirect(`${FRONTEND_URL}?error=token_signing_failed`);
-        }
-    }
-);
-
-// Protected Route to get current user info
-router.get('/me', authMiddleware, (req, res) => {
-    res.status(200).json({ user: req.user });
+    user.password = await bcrypt.hash(password, 12);
+    user.passwordChangedAt = new Date(Math.floor(Date.now() / 1000) * 1000);
+    user.passwordResetToken = undefined;
+    user.passwordResetExpires = undefined;
+    await user.save();
+    return res.json({ message: 'Your password has been updated. Please sign in again.' });
+  } catch (error) {
+    console.error('Password reset failed:', error.message);
+    return res.status(500).json({ error: 'Could not reset your password. Please try again.' });
+  }
 });
+
+async function issueOAuthCode(user, res) {
+  const code = createRawToken();
+  await OAuthLoginCode.create({
+    codeHash: hashToken(code),
+    user: user._id,
+    expiresAt: new Date(Date.now() + 60 * 1000),
+  });
+
+  const redirectUrl = new URL(FRONTEND_URL);
+  // Keep the short-lived code in the URL fragment so it is not sent in HTTP requests or referrer headers.
+  redirectUrl.hash = new URLSearchParams({ oauth_code: code }).toString();
+  res.redirect(redirectUrl.toString());
+}
+
+router.post('/oauth/exchange', authRateLimit, async (req, res) => {
+  try {
+    const code = String(req.body.code || '');
+    if (!/^[a-f0-9]{64}$/i.test(code)) {
+      return res.status(400).json({ error: 'This sign-in link has expired. Please try again.' });
+    }
+
+    // Deleting the code as part of the lookup makes it one-time, even if two requests arrive together.
+    const record = await OAuthLoginCode.findOneAndDelete({
+      codeHash: hashToken(code),
+      expiresAt: { $gt: new Date() },
+    });
+    if (!record) return res.status(400).json({ error: 'This sign-in link has expired or has already been used. Please try again.' });
+
+    const user = await User.findById(record.user);
+    if (!user) return res.status(400).json({ error: 'This account could not be found. Please sign in again.' });
+    return res.json({ token: createToken(user) });
+  } catch (error) {
+    console.error('OAuth code exchange failed:', error.message);
+    return res.status(500).json({ error: 'Could not complete sign-in. Please try again.' });
+  }
+});
+
+router.get('/google', (req, res, next) => {
+  if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
+    return res.redirect(`${FRONTEND_URL}?error=google_not_configured`);
+  }
+  return passport.authenticate('google', { scope: ['profile', 'email'] })(req, res, next);
+});
+
+router.get('/google/callback', passport.authenticate('google', { failureRedirect: `${FRONTEND_URL}?error=google_login_failed`, session: false }), async (req, res) => {
+  try {
+    if (!req.user) return res.redirect(`${FRONTEND_URL}?error=user_not_found`);
+    await issueOAuthCode(req.user, res);
+  } catch (error) {
+    console.error('Google callback failed:', error.message);
+    res.redirect(`${FRONTEND_URL}?error=google_login_failed`);
+  }
+});
+
+router.get('/github', (req, res, next) => {
+  if (!process.env.GITHUB_CLIENT_ID || !process.env.GITHUB_CLIENT_SECRET) {
+    return res.redirect(`${FRONTEND_URL}?error=github_not_configured`);
+  }
+  return passport.authenticate('github', { scope: ['user:email'] })(req, res, next);
+});
+
+router.get('/github/callback', passport.authenticate('github', { failureRedirect: `${FRONTEND_URL}?error=github_login_failed`, session: false }), async (req, res) => {
+  try {
+    if (!req.user) return res.redirect(`${FRONTEND_URL}?error=user_not_found`);
+    await issueOAuthCode(req.user, res);
+  } catch (error) {
+    console.error('GitHub callback failed:', error.message);
+    res.redirect(`${FRONTEND_URL}?error=github_login_failed`);
+  }
+});
+
+router.get('/me', authMiddleware, (req, res) => res.json({ user: req.user }));
 
 module.exports = router;
