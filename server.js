@@ -50,6 +50,10 @@ app.use(cors({
 
 app.use(rateLimiter({ windowMs: 15 * 60 * 1000, max: 300 }));
 
+if (!process.env.MONGODB_URI) {
+  console.error('MONGODB_URI is missing from the backend environment.');
+  process.exit(1);
+}
 if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) {
   console.error('SESSION_SECRET is missing or too short. Add a random value with at least 32 characters.');
   process.exit(1);
@@ -86,6 +90,14 @@ app.use('/api/contact', contactRoutes);
 app.use('/api/email', emailRoutes);
 app.use('/api/auth', authRoutes);
 
+app.get('/api/health', (req, res) => {
+  res.json({
+    ok: true,
+    database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+    uptime: Math.round(process.uptime()),
+  });
+});
+
 app.get('/', (req, res) => {
   res.json({
     message: 'DriveNova API is running.',
@@ -97,6 +109,9 @@ app.get('/', (req, res) => {
 app.use((req, res) => res.status(404).json({ error: `Route not found: ${req.originalUrl}` }));
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
+  if (error.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid JSON in request body.' });
+  }
   if (error.message && error.message.includes('not allowed to access')) return res.status(403).json({ error: error.message });
   console.error('Request failed:', error.message);
   res.status(500).json({ error: 'Something went wrong on the server. Please try again.' });
@@ -105,7 +120,17 @@ app.use((error, req, res, next) => {
 async function startServer() {
   try {
     await connectDB();
-    app.listen(PORT, '0.0.0.0', () => console.log(`DriveNova API is running on port ${PORT}.`));
+    const server = app.listen(PORT, '0.0.0.0', () => console.log(`DriveNova API is running on port ${PORT}.`));
+
+    const shutdown = (signal) => {
+      console.log(`${signal} received. Closing server...`);
+      server.close(async () => {
+        await mongoose.disconnect().catch(() => {});
+        process.exit(0);
+      });
+    };
+    process.once('SIGTERM', () => shutdown('SIGTERM'));
+    process.once('SIGINT', () => shutdown('SIGINT'));
   } catch (error) {
     console.error('DriveNova could not start:', error.message);
     process.exit(1);

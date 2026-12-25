@@ -107,6 +107,21 @@ after(async () => {
   delete require.cache[require.resolve('../routes/bookings')];
 });
 
+function futureDate(daysAhead) {
+  const date = new Date(Date.now() + daysAhead * 86400000);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+const TEST_PICKUP = futureDate(7);
+const TEST_DROPOFF = futureDate(9);
+
 test('creates a confirmed booking using the server price and immediately attempts both emails', async () => {
   await listening;
 
@@ -125,8 +140,8 @@ test('creates a confirmed booking using the server price and immediately attempt
       phone: '+91 9876543210',
       car_id: car._id,
       car_model: car.name,
-      pickup_date: '2026-12-10',
-      dropoff_date: '2026-12-12',
+      pickup_date: TEST_PICKUP,
+      dropoff_date: TEST_DROPOFF,
       pickup_location: 'Delhi',
       dropoff_location: 'Delhi',
       services: ['Professional Driver', 'GPS Navigation'],
@@ -182,7 +197,7 @@ test('rejects overlapping bookings before sending emails', async () => {
     body: JSON.stringify({
       name: 'Test Customer', email: 'customer@example.com', phone: '+91 9876543210',
       car_id: car._id, car_model: car.name,
-      pickup_date: '2026-12-10', dropoff_date: '2026-12-12',
+      pickup_date: TEST_PICKUP, dropoff_date: TEST_DROPOFF,
       pickup_location: 'Delhi', dropoff_location: 'Delhi', services: [], total_amount: 1,
     }),
   });
@@ -201,7 +216,7 @@ test('keeps a saved booking confirmed when email delivery reports failure', asyn
     body: JSON.stringify({
       name: 'Test Customer', email: 'customer@example.com', phone: '+91 9876543210',
       car_id: car._id, car_model: car.name,
-      pickup_date: '2026-12-10', dropoff_date: '2026-12-12',
+      pickup_date: TEST_PICKUP, dropoff_date: TEST_DROPOFF,
       pickup_location: 'Delhi', dropoff_location: 'Delhi', services: [], total_amount: 1,
     }),
   });

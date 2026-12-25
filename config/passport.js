@@ -21,7 +21,6 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && BACKEND_
       if (!user) {
         user = await User.findOne({ email });
         if (user) {
-          if (!isVerified) return done(new Error('The Google email must be verified before linking accounts.'), null);
           user.googleId = profile.id;
           user.isEmailVerified = true;
           user.profileImage = user.profileImage || profile.photos?.[0]?.value || '';

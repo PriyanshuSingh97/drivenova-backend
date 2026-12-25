@@ -48,8 +48,8 @@ router.get('/', async (req, res) => {
     const filter = {};
     const category = String(req.query.category || '').trim().toLowerCase();
     const name = String(req.query.name || '').trim().slice(0, 80);
-    const minPrice = req.query.minPrice === undefined ? null : Number(req.query.minPrice);
-    const maxPrice = req.query.maxPrice === undefined ? null : Number(req.query.maxPrice);
+    const minPrice = req.query.minPrice === undefined || req.query.minPrice === '' ? null : Number(req.query.minPrice);
+    const maxPrice = req.query.maxPrice === undefined || req.query.maxPrice === '' ? null : Number(req.query.maxPrice);
 
     if (category) {
       const allowedCategories = ['sedan', 'suv', 'luxury', 'electric', 'truck', 'other'];
