@@ -40,6 +40,6 @@ function calculateBookingTotal(pricePerDay, days, services) {
 
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+} 
 
 module.exports = { SERVICE_PRICES, SERVICE_NAMES, parseDateOnly, getRentalDays, calculateBookingTotal, escapeRegex };

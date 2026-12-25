@@ -252,7 +252,7 @@ router.get('/github/callback', passport.authenticate('github', { failureRedirect
     console.error('GitHub callback failed:', error.message);
     res.redirect(`${FRONTEND_URL}?error=github_login_failed`);
   }
-});
+}); 
 
 router.get('/me', authMiddleware, (req, res) => res.json({ user: req.user }));
 

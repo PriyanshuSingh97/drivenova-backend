@@ -216,4 +216,4 @@ test('a customer account cannot use the admin login endpoint', async () => {
     body: JSON.stringify({ email: 'new@example.com', password: 'Another-strong-password-2' }),
   });
   assert.equal(response.status, 403);
-});
+}); 

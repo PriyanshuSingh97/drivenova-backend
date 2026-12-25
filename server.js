@@ -135,6 +135,6 @@ async function startServer() {
     console.error('DriveNova could not start:', error.message);
     process.exit(1);
   }
-}
+} 
 
 startServer();
